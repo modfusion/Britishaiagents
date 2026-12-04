@@ -1,0 +1,13 @@
+# Secrets and server-only files: never commit these
+public_html/system/.env
+**/.env
+public_html/system/storage/installed.lock
+public_html/system/storage/logs/*
+public_html/system/storage/cache/sessions/*
+public_html/system/storage/comms/*
+public_html/media/brands/*
+public_html/media/posts/*
+!**/.gitkeep
+!**/.htaccess
+*.zip
+.DS_Store
