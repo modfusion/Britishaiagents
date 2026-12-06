@@ -11,3 +11,4 @@ public_html/media/posts/*
 !**/.htaccess
 *.zip
 .DS_Store
+deploy/deploy.log
