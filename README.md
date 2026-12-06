@@ -8,9 +8,11 @@ PHP 8 and MySQL, hosted on 20i. The `public_html` folder in this repository is t
 
 Upload the contents of `public_html` to the server, keeping the server's own `public_html/system/.env` (database login and APP_KEY). The database upgrades itself on the first visit. See `public_html/system/DEPLOY.md` for full setup and release notes.
 
-### Automatic deploys (20i Git Version Control)
+### Automatic deploys (20i)
 
-20i pulls this repository from GitHub into the hosting **home folder** (the one that contains `public_html`), branch `main`, signed in with a fine-grained GitHub token that can only read this repository. Merge into `main`, then 20i pulls the update. Git leaves the server-only files alone because they are ignored: `system/.env`, `system/storage/` and uploaded pictures in `media/brands/` and `media/posts/`. Do not edit tracked files on the server, or the next pull can fail.
+20i Git Version Control cloned this repository into the hosting home folder as `Britishaiagents`, and the domain's document root is `Britishaiagents/public_html`. A 20i Scheduled Task runs `deploy/pull.sh` every few minutes: when `main` on GitHub has new commits, it brings the server copy in line with it and adds a line to `deploy/deploy.log`. Push to `main` and the site updates within minutes.
+
+Git leaves the server-only files alone because they are ignored: `system/.env`, `system/storage/` and uploaded pictures in `media/brands/` and `media/posts/`. The app also keeps a safe copy of `.env` and pictures in `~/britishaiagents-keep` (do not delete it). Do not edit tracked files on the server: the next deploy overwrites them.
 
 ## Not in this repository (on purpose)
 
