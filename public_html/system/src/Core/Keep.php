@@ -20,7 +20,16 @@ final class Keep
 
     public static function dir(): string
     {
-        return dirname(self::pub()) . '/britishaiagents-keep';
+        static $dir = null;
+        if ($dir !== null) {
+            return $dir;
+        }
+        // Normally next to public_html. When the site runs from a git clone in a subfolder of the
+        // home folder (e.g. ~/Britishaiagents/public_html), use the home folder's existing copy, so
+        // the clone picks up the live site's .env and pictures without copying anything by hand.
+        $near = dirname(self::pub()) . '/britishaiagents-keep';
+        $home = dirname(self::pub(), 2) . '/britishaiagents-keep';
+        return $dir = (!is_dir($near) && is_dir($home)) ? $home : $near;
     }
 
     private static function ready(): bool
