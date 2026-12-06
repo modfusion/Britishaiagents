@@ -1,0 +1,112 @@
+name: Deploy to 20i
+
+# Uploads public_html/ to the live server over SSH (rsync).
+# Runs on every push to main, or by hand from the Actions tab.
+#
+# Repository secrets needed (Settings > Secrets and variables > Actions):
+#   DEPLOY_HOST         SSH host from My20i (e.g. ssh.example.com)
+#   DEPLOY_USER         SSH username from My20i
+#   DEPLOY_KEY          private SSH key (the public half is added in My20i)
+#   DEPLOY_PATH         full path to the site's public_html on the server
+#   DEPLOY_PORT         optional, defaults to 22
+#   DEPLOY_KNOWN_HOSTS  optional but recommended: output of `ssh-keyscan -p PORT HOST`
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "public_html/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: only list what would change, upload nothing"
+        type: boolean
+        default: true
+      delete_removed:
+        description: "Also delete server files that were removed from the repository (server-only files stay protected)"
+        type: boolean
+        default: false
+
+# Never run two deploys at once.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets are set
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          missing=0
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_KEY DEPLOY_PATH; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Set up SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$DEPLOY_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::DEPLOY_KNOWN_HOSTS not set; trusting the server's key as first seen"
+            ssh-keyscan -p "${DEPLOY_PORT:-22}" "$DEPLOY_HOST" > ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Check the version being deployed
+        run: echo "Deploying version $(cat public_html/system/VERSION 2>/dev/null || echo unknown) from ${GITHUB_SHA::7}"
+
+      - name: Upload with rsync
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          DELETE_REMOVED: ${{ github.event_name == 'workflow_dispatch' && inputs.delete_removed }}
+        run: |
+          opts=(-rlcvz --itemize-changes --chmod=D755,F644)
+          [ "$DRY_RUN" = "true" ] && opts+=(--dry-run) && echo "DRY RUN: nothing will be uploaded"
+          [ "$DELETE_REMOVED" = "true" ] && opts+=(--delete)
+
+          # Server-only files: never uploaded, never deleted.
+          excludes=(
+            --exclude=/system/.env
+            --exclude=/system/storage/installed.lock
+            --exclude=/system/storage/logs/***
+            --exclude=/system/storage/cache/***
+            --exclude=/system/storage/comms/***
+            --exclude=/media/brands/***
+            --exclude=/media/posts/***
+            --exclude=.gitkeep
+            --exclude=.DS_Store
+          )
+
+          rsync "${opts[@]}" "${excludes[@]}" \
+            -e "ssh -i ~/.ssh/deploy_key -p ${DEPLOY_PORT:-22} -o StrictHostKeyChecking=yes" \
+            public_html/ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH%/}/"
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
