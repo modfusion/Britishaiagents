@@ -8,13 +8,9 @@ PHP 8 and MySQL, hosted on 20i. The `public_html` folder in this repository is t
 
 Upload the contents of `public_html` to the server, keeping the server's own `public_html/system/.env` (database login and APP_KEY). The database upgrades itself on the first visit. See `public_html/system/DEPLOY.md` for full setup and release notes.
 
-### Automatic deploys
+### Automatic deploys (20i Git Version Control)
 
-`.github/workflows/deploy.yml` uploads `public_html/` to 20i over SSH (rsync) on every push to `main` that touches `public_html/`. It never uploads or deletes the server-only files: `system/.env`, `system/storage/` (installed.lock, logs, cache, comms) and uploaded pictures in `media/brands/` and `media/posts/`.
-
-Set these repository secrets first: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY` (private key), `DEPLOY_PATH` (full path to `public_html` on the server), and optionally `DEPLOY_PORT` and `DEPLOY_KNOWN_HOSTS`.
-
-To test safely, open Actions → "Deploy to 20i" → Run workflow with **Dry run** ticked: it lists what would change and uploads nothing.
+20i pulls this repository from GitHub into the hosting **home folder** (the one that contains `public_html`), branch `main`, signed in with a fine-grained GitHub token that can only read this repository. Merge into `main`, then 20i pulls the update. Git leaves the server-only files alone because they are ignored: `system/.env`, `system/storage/` and uploaded pictures in `media/brands/` and `media/posts/`. Do not edit tracked files on the server, or the next pull can fail.
 
 ## Not in this repository (on purpose)
 
