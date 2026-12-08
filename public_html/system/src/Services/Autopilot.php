@@ -193,7 +193,8 @@ final class Autopilot
                 if ((int) $b['auto_schedule'] === 1) {
                     DB::run("UPDATE posts SET status = 'scheduled', updated_at = ? WHERE brand_id = ? AND id > ? AND status = 'draft'", [now(), $b['id'], $before]);
                 }
-                self::notifyBrand($b, $n);
+                $posts = DB::select('SELECT platform, content, scheduled_for FROM posts WHERE brand_id = ? AND id > ? ORDER BY scheduled_for, id', [$b['id'], $before]);
+                self::notifyBrand($b, $n, $posts);
                 $log[] = "Brand {$b['id']}: {$n} posts written" . ((int) $b['auto_schedule'] === 1 ? ' and scheduled' : ' for approval');
             } catch (\Throwable $e) {
                 DB::update('brands', ['autopilot_error' => mb_substr($e->getMessage(), 0, 250)], 'id = :id', ['id' => $b['id']]);
@@ -205,26 +206,37 @@ final class Autopilot
         return $log;
     }
 
-    private static function notifyBrand(array $b, int $n): void
+    /**
+     * Who to email about a brand's posts: the customer who owns it, or the team for our own brands.
+     * Returns [email, first name, link to the brand's posts] or null when there is nobody to tell.
+     */
+    public static function recipient(array $b, string $status): ?array
     {
+        $slug = $b['agent_slug'] ?? (string) DB::value('SELECT slug FROM agents WHERE id = ?', [$b['agent_id']]);
+        $path = '/brands/' . $b['id'] . '?status=' . $status;
         if ($b['owner_type'] === 'internal') {
             $to = Settings::get('notify_email') ?: Settings::get('contact_email');
-            $link = url('/admin/marketing/' . $b['agent_slug'] . '/brands/' . $b['id'] . '?status=' . ((int) $b['auto_schedule'] ? 'scheduled' : 'draft'));
-            $name = 'team';
-        } else {
-            $c = DB::first('SELECT name, email FROM customers WHERE id = ?', [$b['owner_id']]);
-            if (!$c) {
-                return;
-            }
-            $to = $c['email'];
-            $name = explode(' ', $c['name'])[0];
-            $link = url('/app/agents/' . $b['agent_slug'] . '/brands/' . $b['id'] . '?status=' . ((int) $b['auto_schedule'] ? 'scheduled' : 'draft'));
+            return $to ? [$to, 'team', url('/admin/marketing/' . $slug . $path)] : null;
         }
-        if ($to) {
-            $subject = (int) $b['auto_schedule']
-                ? $b['agent_name'] . ' scheduled ' . $n . ' posts for ' . $b['name']
-                : $b['agent_name'] . ' wrote ' . $n . ' posts for ' . $b['name'] . ': ready for your approval';
-            Mailer::send($to, $subject, View::render('emails/autopilot-posts', ['b' => $b, 'n' => $n, 'name' => $name, 'link' => $link]));
+        $c = DB::first('SELECT name, email FROM customers WHERE id = ?', [$b['owner_id']]);
+        if (!$c || !$c['email']) {
+            return null;
+        }
+        return [$c['email'], explode(' ', (string) $c['name'])[0], url('/app/agents/' . $slug . $path)];
+    }
+
+    private static function notifyBrand(array $b, int $n, array $posts = []): void
+    {
+        $r = self::recipient($b, (int) $b['auto_schedule'] ? 'scheduled' : 'draft');
+        if (!$r) {
+            return;
+        }
+        [$to, $name, $link] = $r;
+        $subject = (int) $b['auto_schedule']
+            ? $b['agent_name'] . ' scheduled ' . $n . ' posts for ' . $b['name']
+            : $b['agent_name'] . ' wrote ' . $n . ' posts for ' . $b['name'] . ': ready for your approval';
+        if (!Mailer::send($to, $subject, View::render('emails/autopilot-posts', ['b' => $b, 'n' => $n, 'name' => $name, 'link' => $link, 'posts' => $posts]))) {
+            Log::error("Autopilot email for brand {$b['id']} to $to was not sent.");
         }
     }
 

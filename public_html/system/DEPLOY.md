@@ -1,5 +1,11 @@
 # British AI Agents: setup guide for 20i
 
+## Version 2.9.2
+
+- The agents now run from the auto-deploy scheduled task (`deploy/pull.sh` calls `system/cron.php` every 5 minutes), so publishing, autopilot, inboxes and Lead Scout no longer depend on a separate web cron. Output: `deploy/agents.log` next to `public_html`.
+- Clients get a confirmation email when their scheduled posts go out, with links to the live posts, and are told when a post could not be posted and why.
+- The weekly autopilot email now lists each scheduled post with its platform, day and time.
+
 ## Version 2.9.1
 
 - Combines v2.9.0 (poster templates, platform filters, bulk actions, pictures in the database) with the Instagram sign-in fix: Facebook is asked again for permissions skipped earlier, and the error lists exactly which permissions Facebook gave.

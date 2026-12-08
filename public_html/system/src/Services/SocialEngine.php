@@ -174,6 +174,7 @@ final class SocialEngine
             WHERE p.status = 'scheduled' AND p.scheduled_for <= ?
             AND NOT EXISTS (SELECT 1 FROM agent_controls ac WHERE ac.owner_type = b.owner_type AND ac.owner_id = b.owner_id AND ac.agent_id = b.agent_id AND (ac.admin_paused = 1 OR ac.owner_paused = 1))
             ORDER BY p.scheduled_for LIMIT 30", [now()]);
+        $done = []; // brand id => ['published' => [...], 'failed' => [...]] for the confirmation email
         foreach ($due as $p) {
             if ($deadline && microtime(true) > $deadline) {
                 break;
@@ -201,6 +202,7 @@ final class SocialEngine
                     DB::update('social_accounts', ['error' => null, 'updated_at' => now()], 'id = :id', ['id' => $acc['id']]); // it works again
                 }
                 $log[] = "Published post {$p['id']} to {$p['platform']}";
+                $done[(int) $p['brand_id']]['published'][] = array_merge($p, ['external_url' => $link]);
             } catch (\Throwable $e) {
                 $msg = mb_substr($e->getMessage(), 0, 250);
                 $giveUp = !empty($p['publish_error']) || str_starts_with($msg, 'Connect ');
@@ -210,9 +212,38 @@ final class SocialEngine
                 }
                 Log::error("Publishing post {$p['id']} failed: " . $msg);
                 $log[] = "Post {$p['id']} failed: " . $msg;
+                if ($giveUp) {
+                    $done[(int) $p['brand_id']]['failed'][] = array_merge($p, ['publish_error' => $msg]);
+                }
             }
         }
+        foreach ($done as $brandId => $res) {
+            $log = array_merge($log, self::notifyPublished($brandId, $res['published'] ?? [], $res['failed'] ?? []));
+        }
         return $log;
+    }
+
+    /** One email per brand per run: which posts went live (with links), and any that could not be posted. */
+    private static function notifyPublished(int $brandId, array $published, array $failed): array
+    {
+        try {
+            $b = DB::first('SELECT b.*, a.name AS agent_name, a.slug AS agent_slug FROM brands b JOIN agents a ON a.id = b.agent_id WHERE b.id = ?', [$brandId]);
+            $r = $b ? Autopilot::recipient($b, $failed ? 'approved' : 'published') : null;
+            if (!$r) {
+                return [];
+            }
+            [$to, $name, $link] = $r;
+            $n = count($published);
+            $subject = $n
+                ? $b['agent_name'] . ' posted ' . $n . ' ' . ($n === 1 ? 'post' : 'posts') . ' for ' . $b['name'] . ($failed ? ' (' . count($failed) . ' could not be posted)' : '')
+                : $b['agent_name'] . ' could not post ' . count($failed) . ' ' . (count($failed) === 1 ? 'post' : 'posts') . ' for ' . $b['name'];
+            $html = \App\Core\View::render('emails/posts-published', ['b' => $b, 'name' => $name, 'link' => $link, 'published' => $published, 'failed' => $failed, 'platforms' => self::PLATFORMS]);
+            $ok = \App\Core\Mailer::send($to, $subject, $html);
+            return [$ok ? "Brand $brandId: confirmation emailed to $to" : "Brand $brandId: confirmation email to $to failed"];
+        } catch (\Throwable $e) {
+            Log::error("Post confirmation email for brand $brandId: " . $e->getMessage());
+            return ["Brand $brandId: confirmation email failed: " . $e->getMessage()];
+        }
     }
 
     /**

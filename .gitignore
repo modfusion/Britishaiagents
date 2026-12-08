@@ -12,3 +12,5 @@ public_html/media/posts/*
 *.zip
 .DS_Store
 deploy/deploy.log
+deploy/agents.log
+deploy/agents.log.tmp
