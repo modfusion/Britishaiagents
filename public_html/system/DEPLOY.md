@@ -5,6 +5,7 @@
 - The agents now run from the auto-deploy scheduled task (`deploy/pull.sh` calls `system/cron.php` every 5 minutes), so publishing, autopilot, inboxes and Lead Scout no longer depend on a separate web cron. Output: `deploy/agents.log` next to `public_html`.
 - Clients get a confirmation email when their scheduled posts go out, with links to the live posts, and are told when a post could not be posted and why.
 - The weekly autopilot email now lists each scheduled post with its platform, day and time.
+- Fewer "The AI response could not be read" errors: a cut-off answer keeps the posts that arrived whole, or is asked again with twice the room. If autopilot still fails, it tries again an hour later the same day instead of waiting a week. The first part of an unreadable answer is written to the error log.
 
 ## Version 2.9.1
 

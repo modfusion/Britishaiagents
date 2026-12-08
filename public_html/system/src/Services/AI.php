@@ -400,21 +400,60 @@ final class AI
         return is_array($data) ? $data : [];
     }
 
-    /** Ask for JSON and decode it, tolerating code fences or text around it. */
+    /**
+     * Ask for JSON and decode it, tolerating code fences or text around it.
+     * If the answer cannot be read (usually because it was cut off at the length limit),
+     * keep the complete items of a cut-off list, or ask once more with twice the room.
+     */
     public static function json(string $system, string $prompt, int $maxTokens = 4000): array
     {
-        $text = self::complete($system . "\n\nRespond with valid JSON only, no commentary and no code fences.", $prompt, $maxTokens);
-        $text = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $text);
-        $start = strcspn($text, '[{');
-        $text = substr($text, $start);
+        $system .= "\n\nRespond with valid JSON only, no commentary and no code fences. Escape any double quotes inside text values.";
+        $text = '';
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $text = self::complete($system, $prompt, $maxTokens * ($attempt + 1));
+            $data = self::parseJson($text);
+            if ($data !== null) {
+                return $data;
+            }
+        }
+        $salvaged = self::salvageList($text);
+        if ($salvaged) {
+            return $salvaged;
+        }
+        \App\Core\Log::error('AI JSON could not be read (' . strlen($text) . ' characters): ' . mb_substr($text, 0, 300) . ' ... ' . mb_substr($text, -200));
+        throw new \RuntimeException('The AI response could not be read. Try again.');
+    }
+
+    private static function parseJson(string $text): ?array
+    {
+        $text = (string) preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $text);
+        $text = substr($text, strcspn($text, '[{'));
         $data = json_decode($text, true);
         if (!is_array($data)) {
             $end = max(strrpos($text, ']') ?: 0, strrpos($text, '}') ?: 0);
             $data = json_decode(substr($text, 0, $end + 1), true);
         }
-        if (!is_array($data)) {
-            throw new \RuntimeException('The AI response could not be read. Try again.');
+        return is_array($data) && $data !== [] ? $data : null;
+    }
+
+    /** From a list that was cut off part-way, keep the items that arrived whole. */
+    private static function salvageList(string $text): array
+    {
+        $text = (string) preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $text);
+        $text = substr($text, strcspn($text, '[{'));
+        if (str_starts_with($text, '{') && preg_match('/^\{\s*"[^"]+"\s*:\s*\[/', $text, $m)) {
+            $text = substr($text, strlen($m[0]) - 1); // {"posts": [ ... → [ ...
         }
-        return $data;
+        if (!str_starts_with($text, '[')) {
+            return [];
+        }
+        $pos = strlen($text);
+        for ($tries = 0; $tries < 40 && ($pos = strrpos(substr($text, 0, $pos), '}')) !== false; $tries++) {
+            $data = json_decode(substr($text, 0, $pos + 1) . ']', true);
+            if (is_array($data) && $data !== []) {
+                return $data;
+            }
+        }
+        return [];
     }
 }

@@ -197,7 +197,9 @@ final class Autopilot
                 self::notifyBrand($b, $n, $posts);
                 $log[] = "Brand {$b['id']}: {$n} posts written" . ((int) $b['auto_schedule'] === 1 ? ' and scheduled' : ' for approval');
             } catch (\Throwable $e) {
-                DB::update('brands', ['autopilot_error' => mb_substr($e->getMessage(), 0, 250)], 'id = :id', ['id' => $b['id']]);
+                // Try again in about an hour (only while it is still the brand's autopilot day), not next week.
+                DB::update('brands', ['autopilot_error' => mb_substr($e->getMessage(), 0, 250) . ' Trying again in an hour.',
+                    'last_autopilot_at' => date('Y-m-d H:i:s', time() - 5 * 86400 + 3600)], 'id = :id', ['id' => $b['id']]);
                 Log::error("Autopilot brand {$b['id']}: " . $e->getMessage());
                 $log[] = "Brand {$b['id']} failed: " . $e->getMessage();
             }
